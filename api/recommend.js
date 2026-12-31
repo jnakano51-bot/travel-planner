@@ -17,14 +17,25 @@ function placeKey(name) {
     .replace(/^(?:visit|explore|lunch at|dinner at|breakfast at|coffee at)\s+/,'')
     .replace(/^(?:the)\s+/,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 }
-function placeKeys(name) {
-  const keys = [placeKey(name)];
+function placeKeys(place) {
+  const name=place.name;
+  const keys = [placeKey(name)].filter(Boolean).map(key=>'name:'+key);
   const split = String(name||'').match(/^(.*?)\s*\(([^()]+)\)\s*$/);
   if(split){
     const primary=placeKey(split[1]), alias=placeKey(split[2]);
-    if(primary) keys.push(primary);
-    if(alias.split(' ').length >= 2) keys.push(alias);
+    if(primary) keys.push('name:'+primary);
+    if(alias.split(' ').length >= 2) keys.push('name:'+alias);
   }
+  // Different names can point to the same venue. Require both a specific website
+  // and a matching address to avoid merging unrelated places in the same building.
+  const address=placeKey(place.address);
+  try {
+    const url=new URL(place.website);
+    if(['http:','https:'].includes(url.protocol)&&url.pathname.replace(/\/+$/,'')&&address.length>=12){
+      const website=url.hostname.toLowerCase().replace(/^www\./,'')+url.pathname.replace(/\/+$/,'').toLowerCase();
+      keys.push('venue:'+website+'|'+address);
+    }
+  } catch {}
   return [...new Set(keys.filter(Boolean))];
 }
 module.exports = async function handler(req, res) {
@@ -53,7 +64,7 @@ module.exports = async function handler(req, res) {
     if(clean.mode==='explore') {
       if(!result) result={...candidate,days:[{...candidate.days[0],places:[]}]};
       for(const place of candidate.days[0].places) {
-        const keys=placeKeys(place.name);
+        const keys=placeKeys(place);
         if(keys.length&&!keys.some(key=>seen.has(key))){keys.forEach(key=>seen.add(key));result.days[0].places.push(place)}
       }
       if(result.days[0].places.length>=5){result.days[0].places=result.days[0].places.slice(0,10);break;}
